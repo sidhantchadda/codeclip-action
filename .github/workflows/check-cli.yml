@@ -1,0 +1,17 @@
+name: Verify latest CLI
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install from the stable release channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I install.py
+      - name: Verify PR support
+        run: '"$CODECLIP_CI_BIN" github-pr --help'
