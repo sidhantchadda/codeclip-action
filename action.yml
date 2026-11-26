@@ -1,0 +1,46 @@
+name: Codeclip PR video
+description: Generate a PR video with the latest stable Codeclip CLI and GitHub Actions OIDC.
+outputs:
+  clip-url:
+    description: Progress and video URL
+    value: ${{ steps.generate.outputs.clip_url }}
+runs:
+  using: composite
+  steps:
+    - name: Install latest stable Codeclip CLI
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SAME_REPO: ${{ github.event.pull_request.head.repo.id == github.event.repository.id }}
+      run: |
+        set -eu
+        [[ "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 && "$GITHUB_EVENT_NAME" == pull_request_target && "$SAME_REPO" == true ]]
+        cd "$RUNNER_TEMP"
+        python3 -I "$GITHUB_ACTION_PATH/install.py"
+    - name: Read the PR head and its history
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      with:
+        ref: ${{ github.event.pull_request.head.sha }}
+        path: codeclip-pr-source
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Generate PR clip
+      id: generate
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO_ID: ${{ github.event.repository.id }}
+        COMMENT_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP"
+        umask 077
+        scratch=$(mktemp -d)
+        trap 'rm -rf "$scratch"' EXIT
+        export CODECLIP_CONFIG_DIR="$scratch"
+        workspace=$(python3 -I "$GITHUB_ACTION_PATH/identity.py")
+        unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
+        env -u COMMENT_TOKEN "$CODECLIP_CI_BIN" --workspace "$workspace" github-pr "$GITHUB_WORKSPACE/codeclip-pr-source" \
+          --base "$BASE_SHA" --slug "$GITHUB_REPOSITORY" --repository-id "$REPO_ID" --number "$PR_NUMBER" --output "$scratch/run" |
+          GH_TOKEN="$COMMENT_TOKEN" python3 -I "$GITHUB_ACTION_PATH/pr-comment.py"
